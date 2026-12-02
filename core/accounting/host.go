@@ -72,8 +72,10 @@ type Options struct {
 // It holds nothing per request beyond the handle it leaves on the request's own pctx, and
 // nothing per thread beyond what accountant.Trackers keeps (the library bounds that to 10,000
 // threads) plus one BillingMode per (session, thread) in threadBilling, for keep-alive pings
-// (design §5.7), and one last forwarded body per (session, thread) in siblings, for
-// EntryFacts.SharedWarm. Both are bounded the same way (threadBillingCap/threadBillingTrimTo).
+// (design §5.7), one last forwarded body per (session, thread) in siblings, for
+// EntryFacts.SharedWarm, and one last request timing per (session, thread) in threadTiming, for the
+// accountant/events §6.4 idle-gap fields (threadtiming.go). All are bounded the same way
+// (threadBillingCap/threadBillingTrimTo).
 type Host struct {
 	trackers *accountant.Trackers
 	resolver pricing.Resolver
@@ -115,6 +117,10 @@ type Host struct {
 	closed        bool
 	recorders     []session.Recorder
 	threadBilling map[threadBillingKey]threadBillingEntry
+	// threadTiming holds each (session, thread)'s last request timing (t0, response end), so the
+	// next request on the thread can report the §6.4 idle gaps. Bounded like threadBilling; see
+	// threadtiming.go. Process-local, not in the snapshot: a restart's first request has no previous.
+	threadTiming map[threadBillingKey]ThreadTiming
 	// pingFacts holds the latest keep-alive ping's facts per (session, thread), until the
 	// thread's next priced request takes them (ping.go). Bounded by pingFactsCap.
 	pingFacts map[threadBillingKey]pingEntry
@@ -649,6 +655,11 @@ func (h *Host) Compute(pctx *pipeline.Context) (accountant.Result, bool) {
 	// skipped or failed-to-price request still contributes its counts; latched so a repeated settle
 	// records once.
 	h.recordThinking(pctx)
+	// Remember this request's timing as its thread's newest, and freeze the thread's previous
+	// timing on pctx for a §6.4 emit site (PreviousThreadTiming). Latched per pctx, like
+	// recordThinking, so a repeated settle does not overwrite the frozen previous with this
+	// request's own timing. See threadtiming.go.
+	h.recordRequestTiming(pctx)
 	res, ok := h.compute(pctx)
 	if !ok {
 		h.bill(pctx)
