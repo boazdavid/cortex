@@ -3,7 +3,7 @@ module github.com/rossoctl/cortex/cmd/cortex
 go 1.26.10
 
 require (
-	github.com/rossoctl/accountant/events v0.0.0-20261202142237-4b7b74ff3b9f
+	github.com/rossoctl/accountant/events v0.18.0
 	github.com/rossoctl/cortex/core v0.0.0
 	github.com/rossoctl/cortex/core/storage/redis v0.0.0
 	go.opentelemetry.io/otel/metric v1.47.0
